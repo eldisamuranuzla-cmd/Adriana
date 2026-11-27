@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>ADRIANA v31 — Assistant Daily Reporting & Analytics</title>
+<title>ADRIANA v32 — Assistant Daily Reporting & Analytics</title>
 <style>
 :root{--bg:#f3f6f2;--panel:#fff;--ink:#17211b;--muted:#68746c;--line:#dce4dd;--green:#155c3b;--green2:#e7f1eb;--amber:#a36a12;--red:#a94332}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);font-family:Inter,system-ui,-apple-system,Segoe UI,sans-serif;color:var(--ink)}
@@ -3172,10 +3172,12 @@ document.addEventListener('DOMContentLoaded',()=>{migrateLegacyHistoryHybrid();r
       // No large localStorage fallback: quota failure must never destroy the active session.
       const storageMode=await idbPut(snap);
 
+
       const c=window.ADRIANA_LOCK_IDB_CACHE||[];
       const ci=c.findIndex(x=>(x.afd||'OC')===(snap.afd||'OC')&&x.date===snap.date);
       if(ci>=0)c[ci]=snap;else c.push(snap);
       window.ADRIANA_LOCK_IDB_CACHE=c;
+      if(window.ADRIANA_CLOUD_QUEUE) window.ADRIANA_CLOUD_QUEUE(snap);
 
       // The localStorage index is only a convenience pointer. Its failure must
       // not turn a successfully committed IndexedDB snapshot into a failed close.
@@ -3215,6 +3217,7 @@ document.addEventListener('DOMContentLoaded',()=>{migrateLegacyHistoryHybrid();r
   loadAfdDateHybrid=async function(date,afd){const arr=await merged(afd||ACTIVE_AFD||'OC'),s=arr.find(x=>x.date===date);if(!s)return;ACTIVE_AFD=s.afd||afd;localStorage.setItem('adriana_active_afd',ACTIVE_AFD);const f=document.getElementById('afdFilter');if(f)f.value=ACTIVE_AFD;ACTIVE=s;renderAll(s);show('dashboard');};
   loadDate=function(date,afd){loadAfdDateHybrid(date,afd||ACTIVE_AFD||'OC');};
 
+  window.ADRIANA_CLOUD_LOCAL={all:()=>merged("ALL"),put:idbPut,refresh:refreshLockIdbCache};
   /* Supplied KKP master — NPK is primary key; name is fallback for Agus 05. */
   const KKP_MASTER=[
     {wilayah:'OC PN 1',kkp:'KKP 1',members:[['58','Parin'],['545','Herianto'],['455','Amir'],['505','Sarif Hubat']]},
@@ -4109,7 +4112,7 @@ document.addEventListener('DOMContentLoaded',()=>{
     document.addEventListener('DOMContentLoaded',()=>{$('tiRawGpsAnalyze')?.addEventListener('click',analyze);$('tiRawGpsReload')?.addEventListener('click',loadSelected);$('tiRawGpsExport')?.addEventListener('click',exportCsv);$('tiRawGpsClear')?.addEventListener('click',()=>{state.results=[];render();$('tiRawGpsMsg').textContent='Tampilan dibersihkan. Data Raw GPS yang tersimpan tetap aman.';});$('tiRawGpsRows')?.addEventListener('click',e=>{const b=e.target.closest('[data-rawgps-detail]');if(!b)return;const d=$('rawGpsDetail'+b.dataset.rawgpsDetail);if(d){d.style.display=d.style.display==='none'?'block':'none';d.open=d.style.display==='block';}});$('tiGpsIntegrityRows')?.addEventListener('click',e=>{const b=e.target.closest('[data-integrity-detail]');if(b)showIntegrityDetail(Number(b.dataset.integrityDetail));});$('tiGpsFollowSave')?.addEventListener('click',submitFollowup);$('tiGpsIntegrityExport')?.addEventListener('click',exportIntegrity);$('tiGpsRefreshIntegrity')?.addEventListener('click',()=>renderIntegrity().catch(e=>alert(e.message)));document.querySelectorAll('[data-ti-target="tiRawGpsPanel"]').forEach(b=>b.addEventListener('click',()=>setTimeout(()=>{$('tiRawGpsPanel')?.scrollIntoView({behavior:'smooth',block:'start'});refreshHistory().then(()=>{if(state.results.length)render();}).catch(()=>{});},50)));render();refreshHistory().catch(()=>{});});
 })();
 </script>
-</body></html>
+
 
 <style id="adriana-mobile-top-engine-corrected">
 /* ADRIANA MOBILE TOP ENGINE — CSS ONLY
@@ -4817,3 +4820,27 @@ document.addEventListener('DOMContentLoaded',()=>{
   window.ADRIANA_DOWNLOAD_PDF=downloadSectionPdf;
 })();
 </script>
+
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js';
+import {getAuth,onAuthStateChanged,signInWithEmailAndPassword,signOut} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js';
+import {getFirestore,collection,doc,getDocs,runTransaction} from 'https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js';
+const app=initializeApp({apiKey:'AIzaSyAU8yIrYhvXYrmA87ShYRloZXgKPbmAVKI',authDomain:'adrianaharvest.firebaseapp.com',projectId:'adrianaharvest',storageBucket:'adrianaharvest.firebasestorage.app',messagingSenderId:'746192519033',appId:'1:746192519033:web:2a535103c49841ff9bf9a8'});
+const auth=getAuth(app),db=getFirestore(app),uid='klY2oGXGanVqnRwfoYg1aCtOneB2',local=window.ADRIANA_CLOUD_LOCAL;
+const panel=document.createElement('div');panel.style.cssText='padding:12px;margin:0 0 14px;background:#fff;border:1px solid #dce7e0;border-radius:12px;font:12px system-ui;display:flex;flex-wrap:wrap;gap:8px;align-items:center';panel.innerHTML=`<b>ADRIANA V32 · CLOUD</b><span id="cloudStatus" role="status">Checking session…</span><form id="cloudLogin" style="display:flex;gap:6px;flex-wrap:wrap"><input type="email" required placeholder="Admin email" autocomplete="username"><input type="password" required placeholder="Password" autocomplete="current-password"><button class="btn" style="margin:0">Login</button></form><button id="cloudSync" class="btn" style="margin:0">Sync historical</button><button id="cloudOut" class="btn" style="margin:0">Logout</button><button id="cloudBackup" class="btn" style="margin:0">Export JSON</button><button id="cloudRestore" class="btn" style="margin:0">Restore JSON</button><input id="cloudFile" type="file" accept=".json" hidden>`;document.querySelector('.main').prepend(panel);
+const $=id=>document.getElementById(id),status=t=>$('cloudStatus').textContent=t,allowed=()=>auth.currentUser?.uid===uid;
+const key=s=>`${s.afd||'OC'}_${s.date}`,valid=s=>s&&/^\d{4}-\d{2}-\d{2}$/.test(s.date)&&/^[A-Z0-9]+$/.test(s.afd||'OC')&&s.sections&&typeof s.sections==='object'&&s.status==='LOCKED';
+const stamp=s=>String(s.lockedAt||'');let busy=false,again=false;
+// Split JSON by Unicode code points, safely below Firestore's 1 MiB document limit.
+function chunks(s){const a=Array.from(JSON.stringify(s)),out=[];for(let i=0;i<a.length;i+=150000)out.push(a.slice(i,i+150000).join(''));return out;}
+async function push(s){const parts=chunks(s),ref=doc(db,'adriana_snapshots',key(s));if(parts.length>100)throw Error('Snapshot terlalu besar');await runTransaction(db,async tx=>{const old=await tx.get(ref);if(old.exists()&&String(old.data().lockedAt||'')>=stamp(s))return;const rev=crypto.randomUUID();parts.forEach((payload,i)=>tx.set(doc(ref,'chunks',rev+'_'+i),{payload}));tx.set(ref,{lockedAt:stamp(s),rev,count:parts.length,date:s.date,afd:s.afd||'OC'});});}
+async function pull(){const result=[];for(const d of (await getDocs(collection(db,'adriana_snapshots'))).docs){const m=d.data();const all=await getDocs(collection(d.ref,'chunks'));const map=new Map(all.docs.map(x=>[x.id,x.data().payload]));const parts=Array.from({length:m.count},(_,i)=>map.get(m.rev+'_'+i));if(parts.some(x=>typeof x!=='string'))throw Error('Cloud snapshot incomplete: '+d.id);const s=JSON.parse(parts.join(''));if(!valid(s)||key(s)!==d.id)throw Error('Invalid cloud snapshot');result.push(s);}return result;}
+async function sync(){if(!allowed()){status('LOCAL ONLY · login admin');return;}if(busy){again=true;return;}busy=true;status('SYNCING…');try{await window.ADRIANA_LOCK_IDB_READY;const rows=(await local.all()).filter(valid),remote=await pull(),map=new Map(rows.map(s=>[key(s),s]));for(const s of remote){const l=map.get(key(s));if(!l||stamp(s)>stamp(l)){await local.put(s);map.set(key(s),s);}}const rm=new Map(remote.map(s=>[key(s),s]));for(const s of map.values()){if(!rm.has(key(s))||stamp(s)>stamp(rm.get(key(s))))await push(s);}await local.refresh();status('SYNCED · '+map.size+' historical');}catch(e){status('SYNC FAILED · '+e.message);console.error(e);}finally{busy=false;if(again){again=false;sync();}}}
+window.ADRIANA_CLOUD_QUEUE=()=>{if(allowed())sync();else status('LOCAL SAVED · cloud pending');};
+$('cloudLogin').onsubmit=async e=>{e.preventDefault();const [email,password]=e.target.querySelectorAll('input');try{await signInWithEmailAndPassword(auth,email.value,password.value);password.value='';}catch(err){status('LOGIN FAILED · '+err.code);}};
+onAuthStateChanged(auth,u=>{if(u&&u.uid!==uid){signOut(auth);status('Access denied');return;}$('cloudLogin').hidden=!!u;$('cloudOut').disabled=!u;$('cloudSync').disabled=!u;if(u)sync();else status('LOCAL ONLY · login admin');});
+$('cloudSync').onclick=sync;$('cloudOut').onclick=()=>signOut(auth);window.addEventListener('online',sync);
+$('cloudBackup').onclick=async()=>{try{const data=await local.all();const url=URL.createObjectURL(new Blob([JSON.stringify({backupType:'ADRIANA_LOCKED_HISTORY',datasets:data})],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='ADRIANA_HISTORY_'+new Date().toISOString().slice(0,10)+'.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),2000);}catch(e){status(e.message);}};
+$('cloudRestore').onclick=()=>$('cloudFile').click();$('cloudFile').onchange=async e=>{try{const obj=JSON.parse(await e.target.files[0].text()),rows=obj.datasets;if(!Array.isArray(rows)||!rows.every(valid))throw Error('Backup historical tidak valid');if(!confirm('Restore '+rows.length+' snapshot? Data lebih baru dipertahankan.'))return;const map=new Map((await local.all()).map(s=>[key(s),s]));for(const s of rows){const old=map.get(key(s));if(!old||stamp(s)>stamp(old)){await local.put(s);map.set(key(s),s);}}await local.refresh();status('RESTORE COMPLETE');if(allowed())sync();}catch(err){status('RESTORE FAILED · '+err.message);}finally{e.target.value='';}};
+</script>
+</body></html>
